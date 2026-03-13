@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lid Sensor Angle</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    }
+    .container { text-align: center; }
+    .label {
+      font-size: 1.5rem;
+      color: #888;
+      margin-bottom: 1rem;
+    }
+    .angle {
+      font-size: 8rem;
+      font-weight: bold;
+    }
+    .unit {
+      font-size: 2rem;
+      color: #888;
+      font-weight: bold;
+    }
+    .status {
+      margin-top: 1.5rem;
+      font-size: 1rem;
+      color: #555;
+    }
+    .status.active { color: #0f0; }
+    .status.error { color: #f44; }
+    button {
+      margin-top: 2rem;
+      padding: 0.8rem 2rem;
+      font-size: 1.2rem;
+      font-weight: bold;
+      background: #fff;
+      color: #000;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover { background: #ccc; }
+    button.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="label">Lid Sensor Angle</div>
+    <div class="angle" id="angle">--</div>
+    <div class="unit">degrees</div>
+    <div class="status" id="status">Click button to connect</div>
+    <button id="connectBtn">Connect to Sensor</button>
+  </div>
+
+  <script>
+    const angleEl = document.getElementById('angle');
+    const statusEl = document.getElementById('status');
+    const btn = document.getElementById('connectBtn');
+
+    let latestAngle = null;
+    let fps = 0;
+    let frameCount = 0;
+    let lastFpsTime = performance.now();
+
+    if (!('hid' in navigator)) {
+      statusEl.textContent = 'WebHID not supported — use Chrome or Edge';
+      statusEl.className = 'status error';
+      btn.classList.add('hidden');
+    }
+
+    // 60fps render loop — decoupled from sensor rate
+    function render() {
+      if (latestAngle !== null) {
+        angleEl.textContent = latestAngle + '\u00B0';
+      }
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFpsTime >= 1000) {
+        fps = frameCount;
+        frameCount = 0;
+        lastFpsTime = now;
+        if (latestAngle !== null) {
+          statusEl.textContent = `Live \u2022 ${fps} fps`;
+        }
+      }
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+
+    btn.addEventListener('click', async () => {
+      try {
+        const [device] = await navigator.hid.requestDevice({
+          filters: [{ usagePage: 0x20, usage: 0x8A }]
+        });
+
+        if (!device) {
+          statusEl.textContent = 'No device selected';
+          statusEl.className = 'status error';
+          return;
+        }
+
+        await device.open();
+        btn.classList.add('hidden');
+        statusEl.textContent = 'Live';
+        statusEl.className = 'status active';
+
+        // Capture latest value from input reports as fast as they arrive
+        device.addEventListener('inputreport', (event) => {
+          const data = event.data;
+          if (data.byteLength >= 2) {
+            let val = data.getUint16(0, true);
+            if (val > 360) val = data.getUint8(0);
+            latestAngle = val;
+          } else if (data.byteLength >= 1) {
+            latestAngle = data.getUint8(0);
+          }
+        });
+
+      } catch (e) {
+        statusEl.textContent = 'Error: ' + e.message;
+        statusEl.className = 'status error';
+      }
+    });
+  </script>
+</body>
+</html>
